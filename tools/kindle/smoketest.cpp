@@ -140,7 +140,7 @@ int main() {
   }
   logf("begin() accepted the panel: %ux%u", fb.width(), fb.height());
 
-  static uint8_t frame[crosspoint::kindle::KT3_BUFFER_SIZE];
+  static uint8_t frame[crosspoint::kindle::PANEL_BUFFER_SIZE];
   drawPattern(frame, fb.width(), fb.height());
 
   struct Step {

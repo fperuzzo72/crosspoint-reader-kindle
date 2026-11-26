@@ -123,4 +123,34 @@ TEST(KindleGrayExpand, FullKt3FrameIsCoveredExactly) {
             static_cast<long>(KT3_STRIDE - KT3_WIDTH) * KT3_HEIGHT);
 }
 
+TEST(KindleGrayExpand, Paperwhite1WidthIsNotByteAligned) {
+  using crosspoint::kindle::PW1_BUFFER_SIZE;
+  using crosspoint::kindle::PW1_HEIGHT;
+  using crosspoint::kindle::PW1_WIDTH;
+  using crosspoint::kindle::PW1_WIDTH_BYTES;
+
+  // The whole reason this test exists. Every Kindle before the Paperwhite 1
+  // was a multiple of 8 px wide, so `width / 8` was right everywhere by
+  // accident. 758 / 8 is 94.75: truncating costs the last six pixels of every
+  // row AND shifts each row into the next, which looks like a skewed panel
+  // rather than like an arithmetic bug.
+  static_assert(PW1_WIDTH % 8 != 0, "if this ever becomes byte-aligned, the guard below is moot");
+  EXPECT_EQ(PW1_WIDTH_BYTES, 95u) << "rounded up, not down: 94 bytes is 752 px";
+  EXPECT_EQ(PW1_BUFFER_SIZE, 95u * PW1_HEIGHT);
+
+  // Stride is a stand-in, not a measurement: nobody has read the Paperwhite's
+  // scanline stride off the device yet. The row packing is what is under test
+  // here, and that does not depend on it.
+  constexpr uint32_t PW1_STRIDE_STANDIN = 768;
+  const std::vector<uint8_t> src(PW1_BUFFER_SIZE, 0xFF);
+  const auto out = expand(src, PW1_WIDTH, PW1_HEIGHT, PW1_WIDTH_BYTES, PW1_STRIDE_STANDIN);
+
+  ASSERT_EQ(out.size(), static_cast<size_t>(PW1_STRIDE_STANDIN) * PW1_HEIGHT);
+  // Exactly the on-panel pixels painted, and not one byte past them: the two
+  // spare bits in each row's last source byte must not reach the panel.
+  EXPECT_EQ(std::count(out.begin(), out.end(), GRAY_WHITE), static_cast<long>(PW1_WIDTH) * PW1_HEIGHT);
+  EXPECT_EQ(std::count(out.begin(), out.end(), 0x5A),
+            static_cast<long>(PW1_STRIDE_STANDIN - PW1_WIDTH) * PW1_HEIGHT);
+}
+
 }  // namespace

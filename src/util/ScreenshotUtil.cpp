@@ -144,8 +144,17 @@ bool ScreenshotUtil::saveFramebufferAsBmp(const char* filename, const uint8_t* f
   }
 
   const uint32_t rowSizePadded = (phyWidth + 31) / 32 * 4;
-  // Max row size for 528px height (X3) after rotation = 68 bytes; use fixed buffer to avoid VLA
-  constexpr size_t kMaxRowSize = 68;
+  // Derived from the panel rather than written down, because written down it
+  // was wrong: 68 bytes is the rotated row of a 528px X3, and every larger
+  // panel has been failing this check instead of saving a screenshot. The KT3
+  // needs 100 and the Paperwhite 1 needs 128.
+  //
+  // The rotation makes the BMP row as wide as the panel's other axis, so the
+  // worst case over both orientations is the longer of the two. Still a fixed
+  // buffer: the point of the constant was to avoid a VLA, not to be small.
+  constexpr int kLongestAxis =
+      HalDisplay::DISPLAY_WIDTH > HalDisplay::DISPLAY_HEIGHT ? HalDisplay::DISPLAY_WIDTH : HalDisplay::DISPLAY_HEIGHT;
+  constexpr size_t kMaxRowSize = (kLongestAxis + 31) / 32 * 4;
   if (rowSizePadded > kMaxRowSize) {
     LOG_ERR("SCR", "Row size %u exceeds buffer capacity", rowSizePadded);
     // Explicitly close() file before calling Storage.remove()
@@ -164,7 +173,7 @@ bool ScreenshotUtil::saveFramebufferAsBmp(const char* filename, const uint8_t* f
       // BMP rows are bottom-to-top, so outY=0 is the bottom of the displayed image
       int srcX = width - 1 - outY;     // phyHeight == width
       int srcY = phyWidth - 1 - outX;  // phyWidth == height
-      int fbIndex = srcY * (width / 8) + (srcX / 8);
+      int fbIndex = srcY * ((width + 7) / 8) + (srcX / 8);
       uint8_t pixel = (framebuffer[fbIndex] >> (7 - (srcX % 8))) & 0x01;
       rowBuffer[outX / 8] |= pixel << (7 - (outX % 8));
     }

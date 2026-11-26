@@ -49,9 +49,9 @@ void logf(const char* fmt, ...) {
   va_end(a);
 }
 
-using crosspoint::kindle::KT3_BUFFER_SIZE;
+using crosspoint::kindle::PANEL_BUFFER_SIZE;
 
-uint8_t frame[KT3_BUFFER_SIZE];
+uint8_t frame[PANEL_BUFFER_SIZE];
 uint16_t fbWidth = 0;
 uint16_t fbHeight = 0;
 

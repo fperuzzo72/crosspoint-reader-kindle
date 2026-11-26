@@ -51,14 +51,18 @@ class HalDisplay {
 
   // Display dimensions
 #if FREEINK_DEVICE_KINDLE
-  static constexpr uint16_t DISPLAY_WIDTH = crosspoint::kindle::KT3_WIDTH;
-  static constexpr uint16_t DISPLAY_HEIGHT = crosspoint::kindle::KT3_HEIGHT;
+  static constexpr uint16_t DISPLAY_WIDTH = crosspoint::kindle::PANEL_WIDTH;
+  static constexpr uint16_t DISPLAY_HEIGHT = crosspoint::kindle::PANEL_HEIGHT;
 #else
   static constexpr uint16_t DISPLAY_WIDTH = EInkDisplay::DISPLAY_WIDTH;
   static constexpr uint16_t DISPLAY_HEIGHT = EInkDisplay::DISPLAY_HEIGHT;
 #endif
-  static constexpr uint16_t DISPLAY_WIDTH_BYTES = DISPLAY_WIDTH / 8;
-  static constexpr uint32_t BUFFER_SIZE = DISPLAY_WIDTH_BYTES * DISPLAY_HEIGHT;
+  // Rounded up, because a panel whose width is not a multiple of 8 still needs
+  // a whole byte for the last few pixels of each row. The Paperwhite 1 is the
+  // first such panel in this tree at 758 px; see rowBytesFor() in
+  // lib/hal/kindle/KindleFrameBuffer.h for what truncating here would cost.
+  static constexpr uint16_t DISPLAY_WIDTH_BYTES = static_cast<uint16_t>((DISPLAY_WIDTH + 7) / 8);
+  static constexpr uint32_t BUFFER_SIZE = static_cast<uint32_t>(DISPLAY_WIDTH_BYTES) * DISPLAY_HEIGHT;
 
   // Frame buffer operations
   void clearScreen(uint8_t color = 0xFF) const;

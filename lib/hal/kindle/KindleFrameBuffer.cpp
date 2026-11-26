@@ -67,9 +67,9 @@ bool KindleFrameBuffer::begin() {
   // The resolution of a given Kindle model is fixed, so the buffer sizes are
   // compile-time. That is only safe if the kernel agrees: refuse rather than
   // paint past the end of the panel on a device this build was not made for.
-  if (state.screen_width != KT3_WIDTH || state.screen_height != KT3_HEIGHT) {
-    std::fprintf(stderr, "[kindle] panel is %ux%u, this build expects %ux%u (wrong device?)\n", state.screen_width,
-                 state.screen_height, KT3_WIDTH, KT3_HEIGHT);
+  if (state.screen_width != PANEL_WIDTH || state.screen_height != PANEL_HEIGHT) {
+    std::fprintf(stderr, "[kindle] panel is %ux%u, this %s build expects %ux%u (wrong device?)\n",
+                 state.screen_width, state.screen_height, PANEL_MODEL_NAME, PANEL_WIDTH, PANEL_HEIGHT);
     end();
     return false;
   }
@@ -135,7 +135,7 @@ void KindleFrameBuffer::end() {
 void KindleFrameBuffer::blit(const uint8_t* frame) {
   // Straight into panel memory: no intermediate buffer, no copy, no library
   // call that can be compiled out from under us.
-  expand1bppToGray8(frame, fbMem, panelWidth, panelHeight, static_cast<uint16_t>(panelWidth / 8), stride);
+  expand1bppToGray8(frame, fbMem, panelWidth, panelHeight, rowBytesFor(panelWidth), stride);
 }
 
 bool KindleFrameBuffer::stageFrame(const uint8_t* frame) {
@@ -165,8 +165,7 @@ bool KindleFrameBuffer::stageGrayOverlay(const uint8_t* lsbPlane, const uint8_t*
   if (hasPending) {
     waitComplete();
   }
-  overlayGrayPlanesOnGray8(lsbPlane, msbPlane, fbMem, panelWidth, panelHeight,
-                           static_cast<uint16_t>(panelWidth / 8), stride);
+  overlayGrayPlanesOnGray8(lsbPlane, msbPlane, fbMem, panelWidth, panelHeight, rowBytesFor(panelWidth), stride);
   rememberPanelContent();
   return true;
 }

@@ -29,14 +29,65 @@
 
 namespace crosspoint::kindle {
 
+// Bytes a 1bpp row occupies, ROUNDED UP.
+//
+// Not a nicety: the Paperwhite 1 is 758 px wide and 758/8 is 94.75. Truncating
+// would size every frame buffer six pixels short of the panel and put the
+// right-hand edge of every row into the start of the next one. Every Kindle
+// before it happened to be a multiple of 8, which is exactly why the
+// assumption survived this long unexamined.
+inline constexpr uint16_t rowBytesFor(uint16_t widthPx) { return static_cast<uint16_t>((widthPx + 7) / 8); }
+
+// --------------------------------------------------------------- models ---
+//
+// Geometry is compile-time because a given model's resolution never changes,
+// and because it sizes CrossPoint's static frame buffers. begin() still checks
+// it against what the kernel reports and refuses to run on a mismatch rather
+// than scribbling past the end of the panel.
+//
+// One binary per model rather than one that adapts at runtime: the buffer
+// sizes are constexpr all the way up through HalDisplay, so making them
+// dynamic would reach into every static buffer in the project to serve two
+// devices that are each perfectly static. Same shape as the PaperS3 tree
+// building two machines.
+
 // Kindle 8th generation (KT3, i.MX6SL, 6" 167ppi, no frontlight).
-// Compile-time because the resolution of a given Kindle model never changes;
-// begin() still checks these against what the kernel reports and refuses to
-// run on a mismatch rather than scribbling past the end of the panel.
 inline constexpr uint16_t KT3_WIDTH = 600;
 inline constexpr uint16_t KT3_HEIGHT = 800;
-inline constexpr uint16_t KT3_WIDTH_BYTES = KT3_WIDTH / 8;
+inline constexpr uint16_t KT3_WIDTH_BYTES = rowBytesFor(KT3_WIDTH);
 inline constexpr uint32_t KT3_BUFFER_SIZE = static_cast<uint32_t>(KT3_WIDTH_BYTES) * KT3_HEIGHT;
+
+// Kindle Paperwhite 1 (EY21, i.MX50, 6" 212ppi, frontlight that cannot be
+// driven fully off). Geometry measured off the device: screenshots the Kindle
+// itself wrote to the card are 758x1024, 8bpp grayscale.
+inline constexpr uint16_t PW1_WIDTH = 758;
+inline constexpr uint16_t PW1_HEIGHT = 1024;
+inline constexpr uint16_t PW1_WIDTH_BYTES = rowBytesFor(PW1_WIDTH);
+inline constexpr uint32_t PW1_BUFFER_SIZE = static_cast<uint32_t>(PW1_WIDTH_BYTES) * PW1_HEIGHT;
+
+#define CROSSPOINT_KINDLE_KT3 1
+#define CROSSPOINT_KINDLE_PW1 2
+
+#ifndef CROSSPOINT_KINDLE_MODEL
+#define CROSSPOINT_KINDLE_MODEL CROSSPOINT_KINDLE_KT3
+#endif
+
+#if CROSSPOINT_KINDLE_MODEL == CROSSPOINT_KINDLE_KT3
+inline constexpr uint16_t PANEL_WIDTH = KT3_WIDTH;
+inline constexpr uint16_t PANEL_HEIGHT = KT3_HEIGHT;
+inline constexpr bool PANEL_HAS_FRONTLIGHT = false;
+inline constexpr char PANEL_MODEL_NAME[] = "KT3";
+#elif CROSSPOINT_KINDLE_MODEL == CROSSPOINT_KINDLE_PW1
+inline constexpr uint16_t PANEL_WIDTH = PW1_WIDTH;
+inline constexpr uint16_t PANEL_HEIGHT = PW1_HEIGHT;
+inline constexpr bool PANEL_HAS_FRONTLIGHT = true;
+inline constexpr char PANEL_MODEL_NAME[] = "PW1";
+#else
+#error "CROSSPOINT_KINDLE_MODEL names a Kindle this build does not know"
+#endif
+
+inline constexpr uint16_t PANEL_WIDTH_BYTES = rowBytesFor(PANEL_WIDTH);
+inline constexpr uint32_t PANEL_BUFFER_SIZE = static_cast<uint32_t>(PANEL_WIDTH_BYTES) * PANEL_HEIGHT;
 
 // Gray levels the 1bpp expansion produces. Not 0/255 by accident: these are
 // the values the EPDC's GC16/GL16 waveforms land on cleanly.
