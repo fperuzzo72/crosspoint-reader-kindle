@@ -57,9 +57,21 @@ inline constexpr uint16_t KT3_HEIGHT = 800;
 inline constexpr uint16_t KT3_WIDTH_BYTES = rowBytesFor(KT3_WIDTH);
 inline constexpr uint32_t KT3_BUFFER_SIZE = static_cast<uint32_t>(KT3_WIDTH_BYTES) * KT3_HEIGHT;
 
-// Kindle Paperwhite 1 (EY21, i.MX50, 6" 212ppi, frontlight that cannot be
-// driven fully off). Geometry measured off the device: screenshots the Kindle
-// itself wrote to the card are 758x1024, 8bpp grayscale.
+// Kindle Paperwhite 1 (EY21, i.MX50, 6" 212ppi). Geometry measured off the
+// device: screenshots the Kindle itself wrote to the card are 758x1024, 8bpp
+// grayscale.
+//
+// The Paperwhite has a frontlight and CrossPoint deliberately does not touch
+// it. Whatever the user set in the Kindle's own UI stays put while CrossPoint
+// runs, which is the behaviour asked for, and it costs nothing: the frontlight
+// feature in src/ is gated twice over and both gates are already shut on this
+// target. FREEINK_CAP_FRONTLIGHT in the SDK's BoardConfig.h does not list
+// Kindle, so the settings entry is compiled out; and BoardConfig::ACTIVE falls
+// back to a profile declaring NO_FRONTLIGHT, so Frontlight.present() is false
+// and the reader-menu entry and top-edge swipe stay hidden.
+//
+// So there is nothing to implement here, and that is the point of saying so:
+// the next person to reach for a sysfs write has to disagree on purpose.
 inline constexpr uint16_t PW1_WIDTH = 758;
 inline constexpr uint16_t PW1_HEIGHT = 1024;
 inline constexpr uint16_t PW1_WIDTH_BYTES = rowBytesFor(PW1_WIDTH);
@@ -75,12 +87,10 @@ inline constexpr uint32_t PW1_BUFFER_SIZE = static_cast<uint32_t>(PW1_WIDTH_BYTE
 #if CROSSPOINT_KINDLE_MODEL == CROSSPOINT_KINDLE_KT3
 inline constexpr uint16_t PANEL_WIDTH = KT3_WIDTH;
 inline constexpr uint16_t PANEL_HEIGHT = KT3_HEIGHT;
-inline constexpr bool PANEL_HAS_FRONTLIGHT = false;
 inline constexpr char PANEL_MODEL_NAME[] = "KT3";
 #elif CROSSPOINT_KINDLE_MODEL == CROSSPOINT_KINDLE_PW1
 inline constexpr uint16_t PANEL_WIDTH = PW1_WIDTH;
 inline constexpr uint16_t PANEL_HEIGHT = PW1_HEIGHT;
-inline constexpr bool PANEL_HAS_FRONTLIGHT = true;
 inline constexpr char PANEL_MODEL_NAME[] = "PW1";
 #else
 #error "CROSSPOINT_KINDLE_MODEL names a Kindle this build does not know"
