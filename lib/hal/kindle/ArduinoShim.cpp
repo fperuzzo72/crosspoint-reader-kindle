@@ -222,18 +222,69 @@ BaseType_t xSemaphoreGive(const SemaphoreHandle_t sem) {
 
 namespace {
 
-size_t systemFreeBytes() {
+// One line out of /proc, in kB, as a byte count. Returns 0 when absent.
+size_t procKb(const char* path, const char* key) {
+  std::FILE* f = std::fopen(path, "r");
+  if (f == nullptr) {
+    return 0;
+  }
+  const size_t keyLen = std::strlen(key);
+  char line[256];
+  size_t out = 0;
+  while (std::fgets(line, sizeof(line), f) != nullptr) {
+    if (std::strncmp(line, key, keyLen) == 0) {
+      unsigned long kb = 0;
+      if (std::sscanf(line + keyLen, " %lu", &kb) == 1) {
+        out = static_cast<size_t>(kb) * 1024u;
+      }
+      break;
+    }
+  }
+  std::fclose(f);
+  return out;
+}
+
+// What is actually available to allocate.
+//
+// NOT sysinfo's freeram, which is what this used to report and which is
+// actively misleading here: freeram excludes the page cache, and this reader
+// fills the page cache with the layout cache it writes to the card. Watching
+// it fall from 30 MB to 7 MB across one reading session reads as a leak and is
+// nothing of the sort — the kernel hands that memory back the moment anyone
+// asks. MemAvailable is the kernel's own estimate of what a new allocation can
+// have, reclaim included, so it answers the question callers are asking.
+size_t systemAvailableBytes() {
+  const size_t avail = procKb("/proc/meminfo", "MemAvailable:");
+  if (avail != 0) {
+    return avail;
+  }
+  // Pre-3.14 kernels have no MemAvailable. This one is 3.0.35, so the fallback
+  // is the live path, not a theoretical one: approximate it the way the kernel
+  // commit that added the field describes, free plus the reclaimable caches.
   struct sysinfo info {};
   if (sysinfo(&info) != 0) {
     return 0;
   }
-  return static_cast<size_t>(info.freeram) * info.mem_unit;
+  const size_t unit = info.mem_unit;
+  const size_t cached = procKb("/proc/meminfo", "Cached:");
+  return static_cast<size_t>(info.freeram) * unit + static_cast<size_t>(info.bufferram) * unit + cached;
 }
 
 }  // namespace
 
-size_t heap_caps_get_free_size(uint32_t) { return systemFreeBytes(); }
-size_t heap_caps_get_largest_free_block(uint32_t) { return systemFreeBytes(); }
+size_t heap_caps_get_free_size(uint32_t) { return systemAvailableBytes(); }
+
+// There is no fragmentation ceiling to report: this is a 32-bit process with
+// virtual memory, so the largest single allocation is bounded by address space
+// and overcommit rather than by a free-list. Returning the same number as
+// free_size is the honest answer, and the caller's guards read it as "plenty".
+size_t heap_caps_get_largest_free_block(uint32_t caps) { return heap_caps_get_free_size(caps); }
+
+// Resident set size: how much memory THIS process is holding. The only number
+// here that answers "is CrossPoint growing?", which is why it exists
+// separately rather than being folded into the heap_caps_* family — those are
+// about headroom, this is about us.
+size_t kindleProcessRssBytes() { return procKb("/proc/self/status", "VmRSS:"); }
 
 // ---------------------------------------------------------------- queues ---
 
@@ -466,11 +517,19 @@ size_t heap_caps_get_total_size(uint32_t) {
 }
 
 size_t heap_caps_get_minimum_free_size(uint32_t caps) {
-  // The ESP32 tracks a low-water mark across the run. Nothing here does, so
-  // this reports the CURRENT free size: an over-estimate of the minimum, which
-  // is the safe direction for a caller deciding whether it once ran close to
-  // the edge, since it will not falsely claim a shortage.
-  return heap_caps_get_free_size(caps);
+  // A real low-water mark now. It used to return the CURRENT free size, which
+  // made the log print one value under three labels — and "minimum ever free"
+  // equal to "free right now" is impossible after any peak, so the line was
+  // self-evidently wrong to anyone who looked. Nobody looked for weeks.
+  //
+  // Only ever falls, so it is sampled on every call rather than on a timer:
+  // the caller asking is the only clock there is.
+  static size_t lowWater = SIZE_MAX;
+  const size_t now = heap_caps_get_free_size(caps);
+  if (now != 0 && now < lowWater) {
+    lowWater = now;
+  }
+  return lowWater == SIZE_MAX ? now : lowWater;
 }
 
 // --------------------------------------------------- task notifications ---

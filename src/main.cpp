@@ -8,6 +8,9 @@
 #include <GfxRenderer.h>
 #include <HalClock.h>
 #include <HalDisplay.h>
+#if FREEINK_DEVICE_KINDLE
+#include <esp_heap_caps.h>  // kindleProcessRssBytes: the shim's extra, not ESP-IDF
+#endif
 #include <HalFrontlight.h>
 #include <HalGPIO.h>
 #include <HalMemory.h>
@@ -842,8 +845,19 @@ void loop() {
 
   if (Serial && millis() - lastMemPrint >= 10000) {
     const auto heap = HalMemory::getInternalHeap();
+#if FREEINK_DEVICE_KINDLE
+    // Two numbers that mean different things, rather than four labels over one
+    // value. RSS is what this process holds; available is the room left for it
+    // to grow into. The old line printed free, min free and max alloc from a
+    // single system-free reading, so all three always matched, and watching
+    // them fall together looked like a leak when it was the page cache filling
+    // with the layout cache we had just written.
+    LOG_INF("MEM", "RSS: %zu KB | available: %zu KB (low water %zu KB) of %zu KB", kindleProcessRssBytes() / 1024,
+            heap.freeBytes / 1024, heap.minFreeBytes / 1024, heap.totalBytes / 1024);
+#else
     LOG_INF("MEM", "Free: %zu bytes, Total: %zu bytes, Min Free: %zu bytes, MaxAlloc: %zu bytes", heap.freeBytes,
             heap.totalBytes, heap.minFreeBytes, heap.largestBlockBytes);
+#endif
 #ifdef BOARD_HAS_PSRAM
     const auto psram = HalMemory::getPsramHeap();
     LOG_INF("MEM", "PSRAM: Free: %zu bytes, Total: %zu bytes, Min Free: %zu bytes, MaxAlloc: %zu bytes",
