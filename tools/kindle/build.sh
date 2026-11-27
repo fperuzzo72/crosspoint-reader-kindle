@@ -16,7 +16,23 @@ CROSS_TC=arm-kindlepw2-linux-gnueabi
 OUT=build/kindle
 FBINK_REV=v1.25.0
 
-mkdir -p "$OUT"
+# Same selector as trylink.sh: 1 = KT3 (default), 2 = Paperwhite 1.
+#
+# These tools link KindleFrameBuffer.cpp, so they carry a panel geometry too,
+# and begin() refuses to open /dev/fb0 when the kernel disagrees with it. A
+# tool built for the wrong model does not misdraw, it declines to start, which
+# is the right failure but an expensive one to debug on a device nobody is
+# watching. Hence a directory per model rather than one set of binaries whose
+# name does not say which panel they expect.
+KINDLE_MODEL=${KINDLE_MODEL:-1}
+case "$KINDLE_MODEL" in
+    1) MODEL_TAG=kt3 ;;
+    2) MODEL_TAG=pw1 ;;
+    *) echo "KINDLE_MODEL must be 1 (KT3) or 2 (PW1), got '$KINDLE_MODEL'" >&2; exit 2 ;;
+esac
+TOOLS=$OUT/tools-$MODEL_TAG
+
+mkdir -p "$OUT" "$TOOLS"
 
 # FBInk is built from source rather than vendored: it is a moving target that
 # tracks Amazon's firmware quirks, and pinning a rev here keeps the binary
@@ -39,8 +55,9 @@ echo "--- building smoketest"
 # rather than having been folded into libc, which happened in 2.17.
 "$CROSS_TC-g++" \
     -std=c++20 -Os -Wall -Wextra \
+    -DCROSSPOINT_KINDLE_MODEL="$KINDLE_MODEL" \
     -I "$OUT/FBInk" \
-    -o "$OUT/smoketest" \
+    -o "$TOOLS/smoketest" \
     tools/kindle/smoketest.cpp \
     lib/hal/kindle/KindleGrayExpand.cpp \
     lib/hal/kindle/KindleFrameBuffer.cpp \
@@ -50,8 +67,9 @@ echo "--- building smoketest"
 echo "--- building touchtest"
 "$CROSS_TC-g++" \
     -std=c++20 -Os -Wall -Wextra \
+    -DCROSSPOINT_KINDLE_MODEL="$KINDLE_MODEL" \
     -I "$OUT/FBInk" \
-    -o "$OUT/touchtest" \
+    -o "$TOOLS/touchtest" \
     tools/kindle/touchtest.cpp \
     lib/hal/kindle/KindleGrayExpand.cpp \
     lib/hal/kindle/KindleFrameBuffer.cpp \
@@ -64,14 +82,15 @@ echo "--- building inputprobe"
 # No FBInk here: this one only talks to evdev.
 "$CROSS_TC-g++" \
     -std=c++20 -Os -Wall -Wextra \
-    -o "$OUT/inputprobe" \
+    -DCROSSPOINT_KINDLE_MODEL="$KINDLE_MODEL" \
+    -o "$TOOLS/inputprobe" \
     tools/kindle/inputprobe.cpp
 
-for b in smoketest touchtest inputprobe; do
-    "$CROSS_TC-strip" "$OUT/$b"
+for b in "$TOOLS"/smoketest "$TOOLS"/touchtest "$TOOLS"/inputprobe; do
+    "$CROSS_TC-strip" "$b"
 done
 
 echo "--- done"
-for b in smoketest touchtest inputprobe; do
-    file "$OUT/$b"
+for b in "$TOOLS"/smoketest "$TOOLS"/touchtest "$TOOLS"/inputprobe; do
+    file "$b"
 done

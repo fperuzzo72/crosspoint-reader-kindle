@@ -58,7 +58,10 @@ int64_t monotonicMs() {
 // visibly wrong rather than plausibly wrong: the wedge is asymmetric in both
 // axes and the corner block only touches one corner.
 void drawPattern(uint8_t* fb, const uint16_t width, const uint16_t height) {
-  const uint16_t rowBytes = static_cast<uint16_t>(width / 8);
+  // Rounded up. width/8 is 94 on a 758px panel while the expansion reads 95,
+  // which shifts every row one byte past the last and shears the pattern into
+  // thick diagonal bands down the screen. Measured on a Paperwhite 1.
+  const uint16_t rowBytes = crosspoint::kindle::rowBytesFor(width);
   std::memset(fb, 0xFF, static_cast<size_t>(rowBytes) * height);  // white
 
   auto setBlack = [&](const uint16_t x, const uint16_t y) {
@@ -127,7 +130,8 @@ int main() {
   logf("scanline stride : %u", state.scanline_stride);
   logf("current rotation: %u", state.current_rota);
   logBlank();
-  logf("this build expects %ux%u at 8bpp", crosspoint::kindle::KT3_WIDTH, crosspoint::kindle::KT3_HEIGHT);
+  logf("this %s build expects %ux%u at 8bpp", crosspoint::kindle::PANEL_MODEL_NAME, crosspoint::kindle::PANEL_WIDTH,
+       crosspoint::kindle::PANEL_HEIGHT);
   fbink_close(fbfd);
 
   // --- now the backend itself ----------------------------------------------
@@ -135,7 +139,8 @@ int main() {
   if (!fb.begin()) {
     logBlank();
     logf("RESULT: begin() refused this panel. Compare the numbers above with");
-    logf("        KT3_WIDTH/KT3_HEIGHT in lib/hal/kindle/KindleFrameBuffer.h.");
+    logf("        the active profile in lib/hal/kindle/KindleFrameBuffer.h, and check");
+    logf("        whether KINDLE_MODEL was set for the device you are holding.");
     return 1;
   }
   logf("begin() accepted the panel: %ux%u", fb.width(), fb.height());

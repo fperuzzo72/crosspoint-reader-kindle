@@ -55,7 +55,9 @@ uint8_t frame[PANEL_BUFFER_SIZE];
 uint16_t fbWidth = 0;
 uint16_t fbHeight = 0;
 
-uint16_t rowBytes() { return static_cast<uint16_t>(fbWidth / 8); }
+// Rounded up: see the note in smoketest.cpp. Truncating here drew every
+// stroke as a diagonal smear on the Paperwhite.
+uint16_t rowBytes() { return crosspoint::kindle::rowBytesFor(fbWidth); }
 
 void clearWhite() { std::memset(frame, 0xFF, static_cast<size_t>(rowBytes()) * fbHeight); }
 
