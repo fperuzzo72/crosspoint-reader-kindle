@@ -17,6 +17,12 @@
 # so it can cap its size; this file would grow without bound inside a long run,
 # and a reader runs for hours. See lib/hal/kindle/KindleLog.h.
 BASE=/mnt/us/crosspoint
+# The scriptlet is launched from the framework, and its environment does not
+# carry the system directories. That is not a guess: lipc-probe resolved and
+# lipc-set-prop did not, in the same run, which only a PATH can do. Everything
+# that reported "not present" was there all along.
+PATH="$PATH:/usr/bin:/usr/sbin:/bin:/sbin:/usr/local/bin"
+export PATH
 LOG=/mnt/us/crosspoint-run.log
 
 # Keep the previous run. The log is truncated on every launch, so retrying
@@ -44,7 +50,7 @@ LOG=/mnt/us/crosspoint-run.log
     # reachable from a Mac over USB, so asking here is the only way to see them.
     echo "--- how this boot started ---"
     echo "uptime: $(cat /proc/uptime 2>/dev/null | cut -d' ' -f1)s"
-    dmesg 2>/dev/null | grep -iE "watchdog|panic|oops|reset source|reboot|wdog" | tail -12
+    dmesg 2>/dev/null | grep -i -e watchdog -e panic -e oops -e "reset source" -e reboot -e wdog | tail -12
     echo
 
     # Which input devices exist and what each one reports. Asked because the
@@ -52,7 +58,7 @@ LOG=/mnt/us/crosspoint-run.log
     # a power button press never reaches it. Whether there is a node to open
     # for that is a question with an answer, and this is where the answer is.
     echo "--- input devices ---"
-    cat /proc/bus/input/devices 2>/dev/null | grep -E "^(N|H|B: KEY|B: ABS)" | head -30
+    cat /proc/bus/input/devices 2>/dev/null | grep -e "^N" -e "^H" -e "^B: KEY" -e "^B: ABS" | head -30
     echo
 
     echo "--- what is on the card ---"
@@ -110,6 +116,7 @@ LOG=/mnt/us/crosspoint-run.log
         echo "pillow: chrome restored (exit $?)"
     }
     echo "--- the framework's chrome ---"
+    echo "lipc tools on this firmware: $(ls /usr/bin/lipc-* 2>/dev/null | tr '\n' ' ')"
     if command -v lipc-set-prop >/dev/null 2>&1; then
         if lipc-set-prop com.lab126.pillow disableEnablePillow disable 2>&1; then
             PILLOW=yes
@@ -192,12 +199,12 @@ LOG=/mnt/us/crosspoint-run.log
     # a suspend is the kind of thing that costs a run to notice.
     echo
     echo "--- what this firmware exposes ---"
-    echo "lipc services:"
-    lipc-probe -a 2>&1 | head -40
+    echo "lipc services (names only; -40 used to cut the list off above pillow):"
+    lipc-probe -a 2>&1 | grep "com\." | head -60
     echo "powerd properties:"
     lipc-probe com.lab126.powerd 2>&1 | head -30
     echo "upstart jobs:"
-    initctl list 2>&1 | grep -iE "gui|framework|pillow|powerd" | head -10
+    initctl list 2>&1 | grep -i -e gui -e framework -e pillow -e powerd | head -10
     echo "/etc/upstart:"
     ls /etc/upstart 2>&1 | head -20
 

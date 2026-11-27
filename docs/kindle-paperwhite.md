@@ -27,6 +27,7 @@ static. Same shape as the PaperS3 tree building two machines.
 | model | Paperwhite 1, EY21 |
 | codename / platform | Celeste / Yoshime, device id 27 |
 | firmware | 5.6.1.1 (the last one for this model) |
+| kernel | 2.6.31-rt11-lab126, armv7l |
 | panel | 758 x 1024, 8bpp grayscale, 212 ppi |
 | scanline stride | 768 |
 | rotation as reported | 3 |
@@ -66,6 +67,24 @@ the clue if it ever recurs.
 There is a host test for it: `test/kindle_gray_expand` asserts
 `PW1_WIDTH_BYTES == 95` and that the expansion writes exactly 758 pixels per
 row with the padding untouched.
+
+## The userland is BusyBox 1.17.1 from 2015
+
+Two traps, both found by reading a log that had been lying for weeks.
+
+`grep` has no `-E`. Three of the launcher's own diagnostics printed grep's
+usage message instead of an answer, so the boot evidence, the input device
+list and the upstart job list were all blank by construction. Repeated `-e`
+patterns work.
+
+There is no `cksum`, only `md5sum`. The launcher's checksum line falls back to
+it silently, which means it cannot be compared against a `cksum` taken on the
+Mac. Compare md5 on both sides. The binary that ran on 27 Nov was confirmed
+that way.
+
+The kernel is older than the binaries claim, too: 2.6.31, against the
+`for GNU/Linux 3.0.35` the ELF header carries. It runs regardless, and that
+gap is why `CLOCK_BOOTTIME` is missing and suspend detection stays off.
 
 ## ABI: identical to the KT3
 
@@ -177,9 +196,20 @@ Two defences now, in order of preference:
    changes samples below the band either way, so classifying too much as "the
    top" cannot mask a real one.
 
-If pillow cannot be disabled on some firmware, the launcher logs the
-properties `com.lab126.pillow` actually exposes, because the property name is
-the part that could not be verified from a Mac.
+Measured outcome of the first run with both in place: one detection, logged as
+`painted over along the top`, answered quietly, no flash. The classification
+is what did the work, because the pillow call never executed.
+
+**`lipc-set-prop` is not on the scriptlet's PATH.** It reported "not present"
+while, in the same run, `lipc-probe` resolved and printed its output and the
+binary read the battery through `lipc-get-prop`. Only a PATH can produce that
+combination. The scriptlet is launched by the framework and its environment
+does not carry the system directories, so `run.sh` now exports them. Every
+earlier "not present" in these logs means the same thing, including the
+power-button simulation on the exit path, which had therefore never worked
+here. Whether `disableEnablePillow` exists on 5.6.1.1 is still unknown: the
+launcher now lists the real `lipc-*` tools and, on a refusal, what
+`com.lab126.pillow` exposes.
 
 ## /mnt/us is FUSE, not kernel vfat
 
