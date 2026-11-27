@@ -26,7 +26,20 @@ set -u
 CROSS=arm-kindlepw2-linux-gnueabi-g++
 CROSS_CC=arm-kindlepw2-linux-gnueabi-gcc
 CROSS_AR=arm-kindlepw2-linux-gnueabi-gcc-ar
-OUT=build/kindle/link
+# Which Kindle this run targets. 1 = KT3 (the default, so every existing
+# invocation keeps meaning what it meant), 2 = Paperwhite 1.
+#
+# Each model gets its own object tree. The flags hash below would already
+# discard the other model's objects on a switch, which is correct but means
+# recompiling all 245 sources every time you alternate, and the two binaries
+# would overwrite each other at the same path.
+KINDLE_MODEL=${KINDLE_MODEL:-1}
+case "$KINDLE_MODEL" in
+    1) MODEL_TAG=kt3 ;;
+    2) MODEL_TAG=pw1 ;;
+    *) echo "KINDLE_MODEL must be 1 (KT3) or 2 (PW1), got '$KINDLE_MODEL'" >&2; exit 2 ;;
+esac
+OUT=build/kindle/link-$MODEL_TAG
 JOBS=$(nproc 2>/dev/null || echo 4)
 mkdir -p "$OUT"
 
@@ -34,14 +47,21 @@ INC="-Ibuild/kindle/FBInk/libunibreak/src -Ibuild/kindle/thirdparty -Ibuild/kind
 # Fetched libraries keep their upstream layout: headers live under src/.
 # tools/kindle/fetch-deps.sh puts them here at the versions platformio.ini pins.
 for d in build/kindle/thirdparty/*/src; do [ -d "$d" ] && INC="$INC -I$d"; done
-# tjpgd is already vendored in the SDK and only needed an include path.
-INC="$INC -Ifreeink-sdk/libs/book/FreeInkBook/third_party/tjpgd"
+# The SDK vendors several single-header libraries under FreeInkBook's
+# third_party/, each in its own directory and none of them named "include", so
+# the generic SDK include sweep below misses all of them. tjpgd was added by
+# hand and the others (pngle, stb) were being fetched separately into
+# build/kindle/thirdparty until the copies started to disagree. Take whatever
+# is there instead of naming them one at a time.
+for d in freeink-sdk/libs/book/FreeInkBook/third_party/*/; do
+    [ -d "$d" ] && INC="$INC -I${d%/}"
+done
 INC="$INC -Ilib/hal/kindle/arduino-shim -include build/kindle/census-defines.h"
 for d in $(find freeink-sdk/libs -type d -name include); do INC="$INC -I$d"; done
 for d in lib/*/; do INC="$INC -I${d%/}"; done
 INC="$INC -Ilib/miniz/src -Ilib/uzlib/src -Ilib/hal/kindle -Ilib/hal -Isrc -Ilib"
 INC="$INC -Isrc/components -Isrc/activities -Isrc/util -Isrc/network"
-DEF="-DFREEINK_DEVICE_KINDLE=1"
+DEF="-DFREEINK_DEVICE_KINDLE=1 -DCROSSPOINT_KINDLE_MODEL=$KINDLE_MODEL"
 
 # TLS, when wolfSSL has been cross-built by tools/kindle/build-wolfssl.sh.
 #
@@ -69,7 +89,7 @@ else
 fi
 # expat is configured by defines rather than a config header, and xmlparse.c
 # refuses to build without them.
-CDEFS="-DXML_GE=0 -DXML_CONTEXT_BYTES=1024"
+CDEFS="-DXML_GE=0 -DXML_CONTEXT_BYTES=1024 -DCROSSPOINT_KINDLE_MODEL=$KINDLE_MODEL"
 
 # Header changes are invisible to a source-vs-object timestamp check, and this
 # port edits shim headers constantly: without this, a run after touching
@@ -125,9 +145,15 @@ f="\$1"
 o="$OUT/\$(echo "\$f" | tr '/' '_' | sed 's/\.[cp]*\$/.o/')"
 # Skip when the object is already newer than its source.
 if [ -f "\$o" ] && [ "\$o" -nt "\$f" ]; then exit 0; fi
+# Errors go to a file, not to /dev/null. Discarding them made the one failure
+# mode this script cannot otherwise explain completely silent: when EVERY
+# source fails, the link reports a single undefined symbol (main) and
+# "distinct undefined references: 1" reads like the finish line instead of
+# like nothing was compiled at all. That happened, and the cause was a missing
+# forced-include header that no error message survived to name.
 case "\$f" in
-  *.c) $CROSS_CC -Os -ffunction-sections -fdata-sections -c $INC $CDEFS "\$f" -o "\$o" 2>/dev/null ;;
-  *)   $CROSS -std=c++20 -Os -ffunction-sections -fdata-sections -c $INC $DEF "\$f" -o "\$o" 2>/dev/null ;;
+  *.c) $CROSS_CC -Os -ffunction-sections -fdata-sections -c $INC $CDEFS "\$f" -o "\$o" 2>>"$OUT/compile-errors.txt" ;;
+  *)   $CROSS -std=c++20 -Os -ffunction-sections -fdata-sections -c $INC $DEF "\$f" -o "\$o" 2>>"$OUT/compile-errors.txt" ;;
 esac
 # A file that does not compile leaves no object, and the link then reports its
 # symbols as undefined. That is the measurement, not a failure to handle.
@@ -202,7 +228,16 @@ fi
 echo "--- compiling ($(wc -l < "$OUT/sources.txt" | tr -d ' ') C++, $(wc -l < "$OUT/csources.txt" | tr -d ' ') C, -j$JOBS, incremental) ---"
 cat "$OUT/sources.txt" "$OUT/csources.txt" | xargs -P "$JOBS" -n1 "$OUT/cc-one.sh"
 
-echo "objects: $(ls "$OUT"/*.o 2>/dev/null | wc -l | tr -d ' ')"
+nobj=$(ls "$OUT"/*.o 2>/dev/null | wc -l | tr -d ' ')
+echo "objects: $nobj"
+# A tree that compiles NOTHING links with exactly one undefined symbol, main,
+# because there is no object for anything else to be missing from. "distinct
+# undefined references: 1" then reads like the finish line. Say so instead.
+if [ "$nobj" -lt 100 ]; then
+    echo "!!! only $nobj objects: the tree did not compile, so the link count below means nothing"
+    echo "!!! first failures, from $OUT/compile-errors.txt:"
+    grep -m6 -E "fatal error|error:" "$OUT/compile-errors.txt" 2>/dev/null | sed 's/^/    /'
+fi
 
 # Group objects into per-library archives rather than linking them loose.
 #

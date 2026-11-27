@@ -45,6 +45,12 @@
 void setup();
 void loop();
 
+#if CROSSPOINT_KINDLE_MODEL == CROSSPOINT_KINDLE_PW1
+#define CROSSPOINT_MODEL_TAG "pw1"
+#else
+#define CROSSPOINT_MODEL_TAG "kt3"
+#endif
+
 namespace {
 
 volatile sig_atomic_t stopRequested = 0;
@@ -87,7 +93,7 @@ void onCrash(const int sig, siginfo_t* const info, void* const context) {
                         "\n[kindle] CRASH %s at fault address %p\n"
                         "[kindle]   pc=0x%08lx lr=0x%08lx sp=0x%08lx\n"
                         "[kindle]   resolve with: arm-kindlepw2-linux-gnueabi-addr2line -Cfe "
-                        "build/kindle/link/crosspoint 0x%08lx 0x%08lx\n",
+                        "build/kindle/link-" CROSSPOINT_MODEL_TAG "/crosspoint 0x%08lx 0x%08lx\n",
                         name, info != nullptr ? info->si_addr : nullptr, pc, lr, sp, pc, lr);
   if (n > 0) {
     ssize_t ignored = write(STDERR_FILENO, buf, static_cast<size_t>(n));

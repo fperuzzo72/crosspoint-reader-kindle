@@ -74,6 +74,30 @@ fetch_repo JPEGDEC https://github.com/bitbank2/JPEGDEC.git 86282979224c8a32fd51e
 # apply them here or it ships the crash.
 patch_repo JPEGDEC
 
+# ArduinoJson ships as one header, so there is no repo to clone: the release
+# asset IS the library. CrossPoint's own settings, OPDS and sync code includes
+# it, and without it every one of those translation units fails, which is how a
+# clean checkout ends up compiling exactly zero of 248 sources and reporting
+# one undefined symbol as if it were nearly done.
+#
+# pngle.h and stb_truetype.h used to be fetched here too. They are vendored
+# inside the SDK submodule now (FreeInkBook/third_party/), so fetching them
+# would mean two copies and a chance to disagree.
+ARDUINOJSON_VER=7.4.2
+if [ -f "$OUT/ArduinoJson.h" ]; then
+    echo "--- ArduinoJson already present"
+else
+    echo "--- fetching ArduinoJson $ARDUINOJSON_VER"
+    curl -sSL --fail --max-time 120 -o "$OUT/ArduinoJson.h" \
+        "https://github.com/bblanchon/ArduinoJson/releases/download/v$ARDUINOJSON_VER/ArduinoJson-v$ARDUINOJSON_VER.h"
+    # A 404 saved to disk is still a file; a header has an include guard.
+    if ! grep -q "ARDUINOJSON" "$OUT/ArduinoJson.h"; then
+        echo "ERRO: o que baixou nao parece o ArduinoJson" >&2
+        rm -f "$OUT/ArduinoJson.h"
+        exit 1
+    fi
+fi
+
 echo
 echo "--- present ---"
 ls "$OUT"
