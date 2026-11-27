@@ -23,6 +23,22 @@ BASE=/mnt/us/crosspoint
 # that reported "not present" was there all along.
 PATH="$PATH:/usr/bin:/usr/sbin:/bin:/sbin:/usr/local/bin"
 export PATH
+
+# Resolve the tools by path, because this shell cannot be asked.
+#
+# BusyBox ash here has no `command -v`, so every guard written as
+# `command -v X >/dev/null 2>&1` was false for everything, always. That is
+# what "lipc-set-prop not present" meant, in a log whose own next line lists
+# /usr/bin/lipc-set-prop as existing. Nothing was ever missing: the question
+# was unanswerable in the form it was asked. [ -x ] on a real path cannot
+# make that mistake.
+LIPC_SET=
+for c in /usr/bin/lipc-set-prop /usr/local/bin/lipc-set-prop /bin/lipc-set-prop; do
+    if [ -x "$c" ]; then
+        LIPC_SET="$c"
+        break
+    fi
+done
 LOG=/mnt/us/crosspoint-run.log
 
 # Keep the previous run. The log is truncated on every launch, so retrying
@@ -112,13 +128,13 @@ LOG=/mnt/us/crosspoint-run.log
     restore_pillow() {
         [ "$PILLOW" = yes ] || return 0
         PILLOW=no
-        lipc-set-prop com.lab126.pillow disableEnablePillow enable 2>&1
+        "$LIPC_SET" com.lab126.pillow disableEnablePillow enable 2>&1
         echo "pillow: chrome restored (exit $?)"
     }
     echo "--- the framework's chrome ---"
     echo "lipc tools on this firmware: $(ls /usr/bin/lipc-* 2>/dev/null | tr '\n' ' ')"
-    if command -v lipc-set-prop >/dev/null 2>&1; then
-        if lipc-set-prop com.lab126.pillow disableEnablePillow disable 2>&1; then
+    if [ -n "$LIPC_SET" ]; then
+        if "$LIPC_SET" com.lab126.pillow disableEnablePillow disable 2>&1; then
             PILLOW=yes
             # Restored on every exit path, normal or not: leaving the Kindle's
             # own UI without a status bar would be our bug showing up in their
@@ -133,7 +149,7 @@ LOG=/mnt/us/crosspoint-run.log
             lipc-probe com.lab126.pillow 2>&1 | head -30
         fi
     else
-        echo "pillow: lipc-set-prop not present; the status bar will keep painting"
+        echo "pillow: no lipc-set-prop on this firmware; the status bar will keep painting"
     fi
     echo
 
@@ -201,6 +217,23 @@ LOG=/mnt/us/crosspoint-run.log
     echo "--- what this firmware exposes ---"
     echo "lipc services (names only; -40 used to cut the list off above pillow):"
     lipc-probe -a 2>&1 | grep "com\." | head -60
+    # Which service owns the chrome, and what it will answer to. Asked because
+    # the menu bar does not come back on its own after this process hands the
+    # panel over: each icon repaints only when it is touched, which is the
+    # framework redrawing one widget at a time with no idea the rest is stale.
+    echo "pillow properties:"
+    lipc-probe com.lab126.pillow 2>&1 | head -30
+    echo "winmgr properties:"
+    lipc-probe com.lab126.winmgr 2>&1 | head -20
+    echo "home booklet properties:"
+    lipc-probe com.lab126.booklet.home 2>&1 | head -20
+    # Cheap self-test, because a guard that cannot succeed is worse than one
+    # that fails: it reads as an answer. `echo` is certainly present.
+    if command -v echo >/dev/null 2>&1; then
+        echo "shell: command -v works"
+    else
+        echo "shell: command -v unsupported; guards written with it never fire"
+    fi
     echo "powerd properties:"
     lipc-probe com.lab126.powerd 2>&1 | head -30
     echo "upstart jobs:"
@@ -220,10 +253,10 @@ LOG=/mnt/us/crosspoint-run.log
     restore_pillow
 
     echo "--- simulating a power button press ---"
-    if command -v lipc-set-prop >/dev/null 2>&1; then
-        lipc-set-prop com.lab126.powerd powerButton 1 2>&1
+    if [ -n "$LIPC_SET" ]; then
+        "$LIPC_SET" com.lab126.powerd powerButton 1 2>&1
         echo "  powerButton: exit $?"
     else
-        echo "  lipc-set-prop not present; the message on screen is the fallback"
+        echo "  no lipc-set-prop on this firmware; the message on screen is the fallback"
     fi
 } > "$LOG" 2>&1

@@ -200,16 +200,35 @@ Measured outcome of the first run with both in place: one detection, logged as
 `painted over along the top`, answered quietly, no flash. The classification
 is what did the work, because the pillow call never executed.
 
-**`lipc-set-prop` is not on the scriptlet's PATH.** It reported "not present"
-while, in the same run, `lipc-probe` resolved and printed its output and the
-binary read the battery through `lipc-get-prop`. Only a PATH can produce that
-combination. The scriptlet is launched by the framework and its environment
-does not carry the system directories, so `run.sh` now exports them. Every
-earlier "not present" in these logs means the same thing, including the
-power-button simulation on the exit path, which had therefore never worked
-here. Whether `disableEnablePillow` exists on 5.6.1.1 is still unknown: the
-launcher now lists the real `lipc-*` tools and, on a refusal, what
-`com.lab126.pillow` exposes.
+**Confirmed on 5.6.1.1:** `pillow: chrome disabled for this run`, then
+`pillow: chrome restored (exit 0)` on the way out. With the chrome off, the
+app log records **zero** overpaints: the cause is gone, and the top-band
+classification sits unused as the net it was meant to be.
+
+Getting there cost two wrong answers, and the second one is the lesson.
+
+The launcher reported `lipc-set-prop not present` for weeks. The first
+explanation was PATH, since the scriptlet is launched by the framework. It was
+wrong. The real cause was in the same log, two lines apart: a list containing
+`/usr/bin/lipc-set-prop`, immediately followed by the claim that it was not
+there.
+
+**This shell has no `command -v`.** BusyBox 1.17.1's ash does not support it,
+so every guard written as `command -v X >/dev/null 2>&1` was false for
+everything, including programs that exist. The question could not be answered
+in the form it was asked, and the negative read as a fact. A guard that cannot
+succeed is worse than one that fails, because it looks like an answer. Guards
+are now `[ -x ]` against real paths, and the launcher self-tests the shell
+with `command -v echo` so a log never lies about this again. It currently
+prints:
+
+```
+shell: command -v unsupported; guards written with it never fire
+```
+
+Everything behind those guards had therefore never run once, including the
+power-button simulation on the exit path. That had its own visible symptom and
+is why the menu bar never came back.
 
 ## /mnt/us is FUSE, not kernel vfat
 
@@ -268,6 +287,21 @@ against `#600`/`#800` and the Paperwhite against `#758`/`#1024`.
 Note that 758 needs `movw` because it is not encodable as a Thumb-2 modified
 immediate, while 600 is — which is also why the encodings differ slightly
 while the totals match.
+
+## Handing the screen back
+
+Also settled, and by the same fix. After this process released the panel, the
+Kindle's menu bar did not redraw: each icon came back only when touched, the
+framework repainting one widget at a time with no idea the rest was stale.
+Starting the home booklet through appmgrd had been tried and repainted
+nothing, because home was already the foreground app and nothing changed
+state.
+
+What works is `lipc-set-prop com.lab126.powerd powerButton 1`, which sleeps
+the device, draws the screensaver (the full repaint that was missing) and
+comes back on the user's own press with the correct UI. It now reports
+`powerButton: exit 0`. It had been in the launcher since September behind a
+`command -v` guard, so it had never executed.
 
 ## Running something on the device
 
