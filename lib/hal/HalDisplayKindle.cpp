@@ -157,7 +157,9 @@ void HalDisplay::refreshDisplay(const RefreshMode mode, const bool turnOffScreen
 
 void HalDisplay::deepSleep() { panel.deepSleep(); }
 
-bool HalDisplay::panelContentWasReplaced() const { return panel.panelContentWasReplaced(); }
+bool HalDisplay::panelContentWasReplaced(bool* const confinedToTopBand) const {
+  return panel.panelContentWasReplaced(confinedToTopBand);
+}
 
 bool HalDisplay::reinitAfterResume() {
   // A base staged for a grayscale pass cannot have survived the suspend: it

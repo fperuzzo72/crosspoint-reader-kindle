@@ -207,7 +207,10 @@ void KindleFrameBuffer::rememberPanelContent() {
   haveContentSample = true;
 }
 
-bool KindleFrameBuffer::panelContentWasReplaced() const {
+bool KindleFrameBuffer::panelContentWasReplaced(bool* const confinedToTopBand) const {
+  if (confinedToTopBand != nullptr) {
+    *confinedToTopBand = false;
+  }
   if (!haveContentSample || fbMem == nullptr || mapLen < PANEL_SAMPLES) {
     return false;
   }
@@ -222,16 +225,29 @@ bool KindleFrameBuffer::panelContentWasReplaced() const {
   // Memory does not change on its own, so a single differing byte is already
   // real evidence of a second writer. A handful is asked for only so that a
   // sample taken in the middle of our own composition cannot count as one.
+  //
+  // Every sample is read, with no early exit once the threshold is met: where
+  // the differences are is as useful as whether there are any, and 256 byte
+  // reads a few times a second is not a cost worth optimising.
   int differing = 0;
+  int differingBelowBand = 0;
   for (int i = 0; i < PANEL_SAMPLES; ++i) {
-    if (fbMem[sampleOffsetAt(i)] != contentSample[i]) {
-      ++differing;
-      if (differing >= 4) {
-        return true;
-      }
+    const size_t offset = sampleOffsetAt(i);
+    if (fbMem[offset] == contentSample[i]) {
+      continue;
+    }
+    ++differing;
+    if (stride == 0 || offset / stride >= PANEL_TOP_BAND_ROWS) {
+      ++differingBelowBand;
     }
   }
-  return false;
+  if (differing < 4) {
+    return false;
+  }
+  if (confinedToTopBand != nullptr) {
+    *confinedToTopBand = differingBelowBand == 0;
+  }
+  return true;
 }
 
 uint8_t KindleFrameBuffer::peekPixel(const uint16_t x, const uint16_t y) const {

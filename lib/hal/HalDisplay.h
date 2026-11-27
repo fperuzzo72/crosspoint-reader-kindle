@@ -149,8 +149,10 @@ class HalDisplay {
   bool reinitAfterResume();
 
   // True when something outside this process has painted over the panel, which
-  // on this device means the Kindle's own UI blanking the screen.
-  bool panelContentWasReplaced() const;
+  // on this device means the Kindle's own UI: either blanking the screen or
+  // redrawing its status bar over our top rows. *confinedToTopBand tells those
+  // two apart, because they deserve different answers.
+  bool panelContentWasReplaced(bool* confinedToTopBand = nullptr) const;
 #endif
 
   // Runtime geometry passthrough

@@ -792,6 +792,7 @@ void loop() {
   // frame untouched until the build ends.
   if (millis() >= nextPanelCheckAt && !activityManager.hasPendingActivityChange() && renderer.hasFrameBuffer()) {
     nextPanelCheckAt = millis() + 400;
+    bool overpaintWasTopBandOnly = false;
     if (!HalSystem::storageIsAttached()) {
       // USB mass storage: the framework has unmounted /mnt/us so the host can
       // own it, and it is painting its own "connected" screen. Both reasons to
@@ -807,7 +808,7 @@ void loop() {
       storageWasAttached = true;
       std::fprintf(stderr, "[kindle] storage reattached\n");
       consecutiveRepaints = 0;
-    } else if (!display.panelContentWasReplaced()) {
+    } else if (!display.panelContentWasReplaced(&overpaintWasTopBandOnly)) {
       consecutiveRepaints = 0;  // our paint stuck; the field is ours again
     } else if (consecutiveRepaints < MAX_CONSECUTIVE_REPAINTS) {
       // Capped, because the framework is a persistent writer during USB mass
@@ -815,9 +816,17 @@ void loop() {
       // should lose. The counter resets as soon as a paint sticks.
       ++consecutiveRepaints;
       nextPanelCheckAt = millis() + 1200;  // give the paint time to land
-      std::fprintf(stderr, "[kindle] panel was painted over; repainting (%u)\n",
-                   static_cast<unsigned>(consecutiveRepaints));
-      repaintNow();
+      std::fprintf(stderr, "[kindle] panel was painted over%s; repainting (%u)\n",
+                   overpaintWasTopBandOnly ? " along the top" : "", static_cast<unsigned>(consecutiveRepaints));
+      if (overpaintWasTopBandOnly) {
+        // The status bar, not a blanking pass. Draw our own rows back without
+        // promoting the page to a full refresh: a flash of the whole screen to
+        // undo one line is more damage than the line, and the next scheduled
+        // full refresh cleans up whatever ghost the quiet update leaves.
+        activityManager.requestUpdate();
+      } else {
+        repaintNow();
+      }
     }
   }
 #endif

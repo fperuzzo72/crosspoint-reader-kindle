@@ -99,6 +99,12 @@ inline constexpr char PANEL_MODEL_NAME[] = "PW1";
 inline constexpr uint16_t PANEL_WIDTH_BYTES = rowBytesFor(PANEL_WIDTH);
 inline constexpr uint32_t PANEL_BUFFER_SIZE = static_cast<uint32_t>(PANEL_WIDTH_BYTES) * PANEL_HEIGHT;
 
+// The framework's status bar, the thing that keeps repainting itself because
+// its clock ticks, lives in the top rows. Deliberately generous: calling too
+// much of the panel "the top" costs nothing, because a wholesale blank also
+// changes samples below this band and is still classified as one.
+inline constexpr uint16_t PANEL_TOP_BAND_ROWS = PANEL_HEIGHT / 10;
+
 // Gray levels the 1bpp expansion produces. Not 0/255 by accident: these are
 // the values the EPDC's GC16/GL16 waveforms land on cleanly.
 inline constexpr uint8_t GRAY_BLACK = 0x00;
@@ -231,7 +237,12 @@ class KindleFrameBuffer {
   // whether the panel received it. This is the opposite question: whether what
   // we wrote is still what is there. A difference is positive evidence that a
   // second writer exists, which no amount of successful writing could show.
-  bool panelContentWasReplaced() const;
+  // Sets *confinedToTopBand when every differing sample sits in the status-bar
+  // band, which separates the clock ticking over our top rows from the panel
+  // being taken wholesale. The caller needs that distinction because the
+  // answer to the second is a full flash and the answer to the first must not
+  // be: flashing the whole page to undo one line is the cure being worse.
+  bool panelContentWasReplaced(bool* confinedToTopBand = nullptr) const;
 
   // Read one pixel back out of the mapped framebuffer. Only exists so the
   // smoke test can prove the pixels actually landed: the first run of this

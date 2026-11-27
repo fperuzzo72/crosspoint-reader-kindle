@@ -91,6 +91,45 @@ LOG=/mnt/us/crosspoint-run.log
         echo "  (replacing the binary while this runs will crash it later)"
     fi
 
+    # The framework shares /dev/fb0 with us, and it never stopped drawing.
+    #
+    # Its status bar redraws on a schedule of its own, because the clock ticks,
+    # straight into the framebuffer we are both holding. Our top rows get
+    # replaced, the reader notices (it watches for exactly that) and repaints,
+    # and on e-ink a repaint of the page is a full flash of the whole screen
+    # for the sake of one line. Reported as "the Kindle header blinks and
+    # degrades the whole screen", which is both halves of that sentence.
+    #
+    # pillow is the Kindle's own UI layer: status bar, dialogs, notifications.
+    # Turning it off removes the cause instead of reacting to it.
+    PILLOW=no
+    restore_pillow() {
+        [ "$PILLOW" = yes ] || return 0
+        PILLOW=no
+        lipc-set-prop com.lab126.pillow disableEnablePillow enable 2>&1
+        echo "pillow: chrome restored (exit $?)"
+    }
+    echo "--- the framework's chrome ---"
+    if command -v lipc-set-prop >/dev/null 2>&1; then
+        if lipc-set-prop com.lab126.pillow disableEnablePillow disable 2>&1; then
+            PILLOW=yes
+            # Restored on every exit path, normal or not: leaving the Kindle's
+            # own UI without a status bar would be our bug showing up in their
+            # software, with nothing on screen to explain it.
+            trap restore_pillow EXIT HUP INT TERM
+            echo "pillow: chrome disabled for this run"
+        else
+            echo "pillow: disableEnablePillow refused (exit $?); the status bar will keep painting"
+            # If the property name is wrong on this firmware, the answer is
+            # here rather than in another round of guessing.
+            echo "  what com.lab126.pillow actually offers:"
+            lipc-probe com.lab126.pillow 2>&1 | head -30
+        fi
+    else
+        echo "pillow: lipc-set-prop not present; the status bar will keep painting"
+    fi
+    echo
+
     echo "--- starting ---"
     if [ -x "$RUN" ]; then
         "$RUN" &
@@ -171,6 +210,8 @@ LOG=/mnt/us/crosspoint-run.log
     # it straight back to sleep. Going down draws the screensaver, which is the
     # full repaint that was missing; coming back up is the user's own press and
     # lands on the Kindle home screen.
+    restore_pillow
+
     echo "--- simulating a power button press ---"
     if command -v lipc-set-prop >/dev/null 2>&1; then
         lipc-set-prop com.lab126.powerd powerButton 1 2>&1
