@@ -153,6 +153,34 @@ For reference if it is ever wanted: KOReader drives it through
 the light cannot be driven fully off. The scale's maximum was never measured,
 so anyone implementing this starts by measuring it.
 
+## The framework is a second writer on /dev/fb0
+
+There is one framebuffer and the Kindle's own UI never stopped using it. Its
+status bar redraws on a schedule of its own, because the clock ticks, into the
+same mapping this process holds. So our top rows get replaced while the reader
+is running and perfectly healthy.
+
+The reader watches for this (`panelContentWasReplaced`) and that part worked.
+What was wrong was the answer: a forced refresh of the page, which on e-ink is
+a GC16 flash of the entire screen to undo one line. Three in a three-minute
+session, and the symptom reported was not the header at all but the whole
+screen degrading. The reaction was worse than the thing it reacted to.
+
+Two defences now, in order of preference:
+
+1. `run.sh` turns off pillow, the framework's UI layer, for the run and
+   restores it on every exit path. No status bar means nothing to repaint
+   over. This is the fix; the other is the net.
+2. The detection reports *where* the samples differed. All inside the top
+   tenth of the panel means the clock, answered with a quiet update; anything
+   below it means a blanking pass, answered as before. A wholesale blank
+   changes samples below the band either way, so classifying too much as "the
+   top" cannot mask a real one.
+
+If pillow cannot be disabled on some firmware, the launcher logs the
+properties `com.lab126.pillow` actually exposes, because the property name is
+the part that could not be verified from a Mac.
+
 ## /mnt/us is FUSE, not kernel vfat
 
 On the device:
@@ -232,8 +260,13 @@ a library it can read.
 Open:
 
 * the waveform inversion above
-* **no TLS.** wolfSSL is opt-in by presence and has not been rebuilt, so
-  https, and therefore OPDS over https, is refused. About an hour of build.
+* **TLS is built but not yet exercised.** wolfSSL 5.7.2 is cross-built and
+  linked into both binaries, verified by symbol count rather than by a clean
+  link. What it still needs is one real download. Note the second half: the
+  CA bundle is not optional. `HttpDownloader` refuses https when
+  `/crosspoint/cacert.pem` is absent, deliberately, so a wolfSSL build with no
+  bundle beside it would have looked like a broken port. Both devices have one
+  now, 118 certificates.
 * the KT3 has not been re-tested since the shared code changed, and one of
   those changes alters its behaviour: the BMP row cap in `ScreenshotUtil` was
   hardcoded at 68 bytes, the rotated row of a 528px X3, so screenshots on the
@@ -254,3 +287,4 @@ reading of indirect evidence, settled only by measuring the thing itself.
 | 136 `.azw6` files are orphans worth 80 MB | each belongs to a book that is present, stored under a name with a content hash appended. |
 | the `.asc` files are the user's annotations | Amazon author-profile data. The real annotations are 0.37 MB across 540 files and were never the space problem. |
 | GL16 is the fast page-turn waveform | slowest of the three on this panel. |
+| the blinking Kindle header was the display problem | the header is one line. The full-screen flash the reader answered it with was the damage. |
